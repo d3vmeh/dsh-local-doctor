@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
+import { overview } from '../src/overview.js'
+import { printOverview } from '../src/print.js'
 import { readSessions } from '../src/sessions.js'
 import { readSettings } from '../src/settings.js'
 import { log } from './log.js'
@@ -38,6 +40,18 @@ describe('readSessions', () => {
     const h = home(); const frames = log().turn().turn().events.map((e) => zstdCompressSync(JSON.stringify(e) + '\n'))
     put(h, 'sessions/w/s/session.v4.jsonl.zstd', Buffer.concat([frames[0], frames[1], Buffer.from('broken frame'), frames[2]]))
     expect(readSessions(h)).toMatchObject({ sessions: [], damaged: 1 })
+  })
+  it('says when there are also sessions in SQLite', () => {
+    const h = home(); put(h, 'sessions/w/s/session.v4.jsonl', text(log({ start: Date.now() }).turn()))
+    expect(printOverview(overview(h, 30))).not.toMatch(/SQLite/)
+    put(h, 'sessions/.segments/sessions.sqlite', 'x')
+    expect(printOverview(overview(h, 30))).toMatch(/Sessions stored in SQLite are not included/)
+  })
+  it('reads text with several bytes per character across writes', () => {
+    const h = home(); const l = log().turn(); l.events.push({ type: 'x', time: 1, data: '你好'.repeat(50) }); l.turn()
+    const raw = Buffer.from(text(l)); const cut = raw.indexOf(Buffer.from('好')) + 1
+    put(h, 'sessions/w/s/session.v4.jsonl.zstd', Buffer.concat([zstdCompressSync(raw.subarray(0, cut)), zstdCompressSync(raw.subarray(cut))]))
+    expect(readSessions(h).sessions[0].turns).toBe(2)
   })
   it('counts a damaged log, skips broken lines and says when there are no logs', () => {
     const h = home()
@@ -77,6 +91,12 @@ describe('readSettings', () => {
     put(h, 'profiles/web/cordis.patch.yml', '- a: [')
     expect(readSettings(h).route('old/x')).toEqual({ inSettingsYaml: true, idleMs: 5, timeoutMs: undefined, headroom: undefined, summaryMax: undefined, ratio: undefined, window: undefined, maxTokens: undefined })
     expect(readSettings(home()).route('old/x')).toEqual({ idleMs: undefined, timeoutMs: undefined, headroom: undefined, summaryMax: undefined, ratio: undefined, window: undefined, maxTokens: undefined })
+  })
+  it('reads old preset files only where dsh 0.1 is in use', () => {
+    const h = home(); put(h, '.agent-presets/local/agent.cordis.yml', "- name: '@deepseek-ai/dsh-compaction-basic'\n  config: { thresholdRatio: 0.3 }")
+    expect(readSettings(h).route('a/b').ratio).toBeUndefined()
+    put(h, 'settings.yaml', 'a: 1')
+    expect(readSettings(h).route('a/b').ratio).toBe(0.3)
   })
   it('knows which limit a summary has', () => {
     const at = (config) => { const h = home(); put(h, 'profiles/web/cordis.patch.yml', `- name: '@deepseek-ai/dsh-compaction-basic'\n  config: ${config}`); return readSettings(h).route('a/b').summaryMax }

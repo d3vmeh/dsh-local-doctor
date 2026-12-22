@@ -34,10 +34,14 @@ function unpack(raw) {
 
 function readEvents({ path, packed }) {
   const raw = readFileSync(path)
+  const bytes = packed ? unpack(raw) : raw
   const events = []
-  for (const line of (packed ? unpack(raw) : raw).toString('utf8').split('\n')) {
-    if (line === '') continue
-    try { events.push(JSON.parse(line)) } catch { /* the last write can be cut short */ }
+  // Line by line: a very long session does not fit in one string.
+  for (let from = 0; from < bytes.length;) {
+    const newline = bytes.indexOf(10, from)
+    const to = newline < 0 ? bytes.length : newline
+    if (to > from) try { events.push(JSON.parse(bytes.toString('utf8', from, to))) } catch { /* the last write can be cut short */ }
+    from = to + 1
   }
   return events
 }

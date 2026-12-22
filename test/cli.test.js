@@ -42,7 +42,7 @@ describe('command', () => {
   })
   it('runs on nothing but Node and yaml, without network or child processes', () => {
     const sources = execFileSync('grep', ['-rhoE', "from '[^.'][^']*'", join(cli, '../../src'), cli], { encoding: 'utf8' })
-    expect([...new Set(sources.trim().split('\n'))].sort()).toEqual(["from 'node:fs'", "from 'node:os'", "from 'node:path'", "from 'node:util'", "from 'node:zlib'", "from 'yaml'"])
+    expect([...new Set(sources.trim().split('\n'))].sort()).toEqual(["from 'node:fs'", "from 'node:os'", "from 'node:path'", "from 'node:util'", "from 'node:worker_threads'", "from 'node:zlib'", "from 'yaml'"])
     expect(readFileSync(join(cli, '../../src/sessions.js'), 'utf8')).not.toMatch(/writeFile|unlink|rmSync/)
     expect(spawnSync('grep', ['-rnE', 'fetch\\(|WebSocket|node:(net|http|child_process)', join(cli, '../../src'), cli], { encoding: 'utf8' }).stdout).toBe('')
   })

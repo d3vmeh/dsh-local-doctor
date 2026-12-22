@@ -40,7 +40,8 @@ function covered(spans) {
   return total
 }
 
-export function analyze(events) {
+/** `now`: for a session that is open in dsh, also say what it is doing at that moment. */
+export function analyze(events, { now } = {}) {
   const s = { id: undefined }
   let copied = 0              // dsh 0.1: number of events a fork copied from its parent
   let legacy = false          // written by dsh 0.1, which decides differently when to compact
@@ -50,6 +51,7 @@ export function analyze(events) {
   let byRoute, openTools, toolSpans, openApprovals, approvalSpans
   let requestFrom             // when the model request now running started
   let compactFrom
+  let manualFrom              // a /compact in progress; not part of the totals
   let compacted = false       // compaction ran since the last step's request
   let run = 0                 // steps in a row that compaction ran before
   let requested = false       // this step's request went out; compaction after it is overflow recovery
@@ -113,7 +115,7 @@ export function analyze(events) {
     const data = event.data ?? {}
     if (type === 'session') { s.id = shortId(event.id); legacy = event.version === 0; copied = number(event.seedLength) ?? 0; continue }
     if (!Number.isFinite(time)) continue
-    if (copied > 0 && event.seq >= copied) { copied = 0; reset() }
+    if (copied > 0 && event.seq >= copied) { copied = 0; reset(); s.forked = true }
     switch (type) {
       case 'request/header': {
         const config = (data.header ?? data).config ?? {}
@@ -125,7 +127,7 @@ export function analyze(events) {
         windows[routeName(data.provider, data.model)] = number(data.contextWindow)
         break
       case 'session/end-seed':
-        if (data.inherited === true) reset()
+        if (data.inherited === true) { reset(); s.forked = true }
         break
       case 'turn/start':
         s.turns += 1
@@ -189,11 +191,13 @@ export function analyze(events) {
       }
       case 'compaction/start':
         // A manual /compact belongs to no turn.
-        compactFrom = data.turn === null ? undefined : time
+        if (data.turn === null) manualFrom = time
+        else compactFrom = time
         break
       case 'compaction/end': {
         if (requestFrom !== undefined) requestFrom = time   // compacting inside a step is not waiting for the reply
-        if (compactFrom === undefined) break
+        if (data.turn === null) manualFrom = undefined
+        if (compactFrom === undefined || data.turn === null) break
         const c = compactionOf()
         const reason = reasonOf(data.error)
         if (reason === 'skipped') { c.skipped += 1; compactFrom = undefined; break }
@@ -226,12 +230,20 @@ export function analyze(events) {
         }
         requestFrom = undefined
         attemptTimedOut = false
+        openTools.clear()
+        openApprovals.clear()
+        compactFrom = undefined
       }
     }
   }
-  if (copied > 0) reset()   // a fork that did nothing itself yet
+  if (copied > 0) { reset(); s.forked = true }   // a fork that did nothing itself yet
   // Waiting for the user to approve a command is not tool time.
   s.approvalMs = covered(approvalSpans)
   s.toolMs = covered([...toolSpans, ...approvalSpans]) - s.approvalMs
+  if (now !== undefined) {
+    const first = (open) => (open.size > 0 ? Math.min(...open.values()) : undefined)
+    const [kind, since] = [['compaction', compactFrom ?? manualFrom], ['approval', first(openApprovals)], ['tool', first(openTools)], ['model', requestFrom]].find(([, from]) => from !== undefined) ?? []
+    if (kind !== undefined) s.running = { kind, ms: Math.max(0, now - since) }
+  }
   return s
 }

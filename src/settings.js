@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'yaml'
 import { routeName } from './names.js'
@@ -26,7 +26,8 @@ export function readSettings(home) {
   const files = [
     oldFile,
     ...children(join(home, 'profiles')).map((p) => join(home, 'profiles', p, 'cordis.patch.yml')),
-    ...children(join(home, '.agent-presets')).map((p) => join(home, '.agent-presets', p, 'agent.cordis.yml')),
+    // dsh 0.2 and later leave this folder in place but do not read it.
+    ...(existsSync(oldFile) ? children(join(home, '.agent-presets')).map((p) => join(home, '.agent-presets', p, 'agent.cordis.yml')) : []),
   ]
   const providers = []    // one per place that defines routes: { file, routes: { name: settings } }
   const compaction = []   // one compaction-basic config per place that sets it
