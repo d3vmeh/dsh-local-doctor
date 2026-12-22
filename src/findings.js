@@ -7,7 +7,9 @@ const LONG_SUMMARY = 32768
 const IDLE_SUGGESTION = 1800000
 const NODE_LIMIT_MS = 295000   // Node ends a request after 300 s without data
 const routeRow = (today) => (today.inSettingsYaml ? 'the "llm-pi-ai" part of ~/.dsh/settings.yaml' : 'the "llm-pi-ai" row of ~/.dsh/profiles/<profile>/cordis.patch.yml')
-const COMPACTION_ROW = 'the "@deepseek-ai/dsh-compaction-basic" row of your agent preset'
+const COMPACTION_ROW = "dsh's compaction settings"
+// Where they are depends on the dsh version, and a wrong patch can empty a preset.
+const HOW_TO = 'How to change compaction settings: https://github.com/d3vmeh/dsh-context-budget#changing-dshs-compaction-settings'
 const plugin = (name, does) => `Plugin: ${name} (by the same author as this tool) ${does}.`
 
 const sum = (items, value) => items.reduce((n, x) => n + value(x), 0)
@@ -78,7 +80,7 @@ function compactionAdvice(items, today) {
   }
   if (ratioDecides) lines.push(`Try: fewer tools, a higher thresholdRatio in ${COMPACTION_ROW}, or a larger contextWindow if your server has it.`)
   else {
-    lines.push(`Try: fewer tools, a smaller maxTokens${reply === undefined ? '' : ` (${reply} in these sessions)`} in ${routeRow(today)}, or a smaller headroomTokens in ${COMPACTION_ROW}. Set headroomTokens together with maxTokens in that row, because it is also the longest a summary can be.`)
+    lines.push(`Try: fewer tools, a smaller maxTokens${reply === undefined ? '' : ` (${reply} in these sessions)`} in ${routeRow(today)}, or a smaller headroomTokens in ${COMPACTION_ROW}. Set headroomTokens together with maxTokens there, because it is also the longest a summary can be.`)
   }
   return [...lines, old, pause]
 }
@@ -149,6 +151,12 @@ function cutAdvice(items, today) {
   return lines
 }
 
+/** Say how, right after the advice that needs it. */
+function withHowTo(lines) {
+  const at = lines.findIndex((l) => l.includes(COMPACTION_ROW))
+  return at < 0 ? lines : lines.toSpliced(at + 1, 0, HOW_TO)
+}
+
 export function findProblems(sessions, settings) {
   const groups = new Map()
   const add = (kind, item, session) => {
@@ -173,6 +181,6 @@ export function findProblems(sessions, settings) {
     skipped: g.kind === 'compaction' ? sum(g.items, (c) => c.skipped) : undefined,
     longestRun: g.kind === 'compaction' ? Math.max(...g.items.map((c) => c.longestRun)) : undefined,
     sessions: [...g.bySession].map(([s, ms]) => ({ id: s.id, end: s.end, ms })).sort((a, b) => b.ms - a.ms),
-    advice: advise[g.kind](g.items, settings.route(g.route)).filter(Boolean),
+    advice: withHowTo(advise[g.kind](g.items, settings.route(g.route)).filter(Boolean)),
   })).sort((a, b) => b.ms - a.ms)
 }

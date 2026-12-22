@@ -48,6 +48,13 @@ describe('findProblems', () => {
     expect(f).not.toMatch(/Try:/)
     expect(advice(findProblems([old], settings({ headroom: 16384, window: 131072, maxTokens: 32768 }))[0])).toMatch(/Try:/)
   })
+  it('never sends people to a preset file, which dsh 0.2 and later ignore, and explains how only when needed', () => {
+    const loop = (values) => advice(findProblems([looping('session-a', NOT_SMALLER, 4, 60, ['gpu', 'm', 32768, 131072])], settings(values))[0])
+    expect(loop({})).toMatch(/How to change compaction settings/)
+    expect(loop({})).not.toMatch(/agent preset|\.agent-presets/)
+    expect(loop({ window: 1048576 })).not.toMatch(/How to change/)
+    expect(advice(findProblems([timedOut()], settings())[0])).not.toMatch(/How to change/)
+  })
   it('names the limit most timeouts hit', () => {
     const long = analyze(log().route('gpu', 'm').turn().step().wait(1800).end({ kind: 'error', error: { code: 'TIMEOUT', message: 'pi-ai stream idle timeout after 1800000ms' } }).events)
     expect(advice(findProblems([timedOut(), timedOut('session-u'), long], settings())[0])).toMatch(/gave up after 300 s/)
@@ -55,7 +62,7 @@ describe('findProblems', () => {
   const CUT = 'summarization truncated at the token cap (incomplete checkpoint)'
   it('suggests a longer summary only when that is longer than today', () => {
     const at = (values) => advice(findProblems([looping('session-a', CUT)], settings(values))[0])
-    expect(at({ headroom: 16384, summaryMax: 16384 })).toMatch(/at most 16384 tokens.*maxTokens: 32768.*dsh-compaction-basic/)
+    expect(at({ headroom: 16384, summaryMax: 16384 })).toMatch(/at most 16384 tokens.*maxTokens: 32768.*compaction settings.*https:\/\/github\.com\/d3vmeh\/dsh-context-budget#changing/)
     expect(at({})).toMatch(/at most 65536 tokens/)
     expect(at({})).not.toMatch(/32768/)
     expect(at({ summaryMax: null })).not.toMatch(/at most/)

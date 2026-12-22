@@ -1,6 +1,6 @@
 {
   "name": "dsh-local-doctor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Reads your DeepSeek Harness session logs and shows where time went on local models: repeated compaction, timeouts and cut-off replies, with the setting to change",
   "license": "MIT",
   "type": "module",
