@@ -1,0 +1,16 @@
+{
+  "name": "dsh-local-doctor",
+  "version": "0.1.0",
+  "description": "Reads your DeepSeek Harness session logs and shows where time went on local models: repeated compaction, timeouts and cut-off replies, with the setting to change",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "dsh-local-doctor": "bin/cli.js" },
+  "exports": { ".": "./src/index.js", "./package.json": "./package.json" },
+  "files": ["bin", "src"],
+  "engines": { "node": ">=22.15.0" },
+  "keywords": ["dsh", "deepseek-harness", "llama.cpp", "ollama", "local-llm", "diagnostics", "compaction", "timeout"],
+  "repository": { "type": "git", "url": "git+https://github.com/d3vmeh/dsh-local-doctor.git" },
+  "scripts": { "test": "vitest run" },
+  "dependencies": { "yaml": "^2.9.1" },
+  "devDependencies": { "vitest": "^4.1.11" }
+}
