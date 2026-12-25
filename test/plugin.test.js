@@ -49,6 +49,13 @@ describe('plugin', () => {
     expect(text).not.toMatch(/aaa11111/)
     expect(text).not.toContain(SECRET)
   })
+  it('reads through readEvents where dsh has it (0.3 and later mark snapshotEvents as deprecated)', async () => {
+    const agent = agentOf(looping('session-eee55555-x'))
+    const events = agent.session.snapshotEvents()
+    agent.session.snapshotEvents = () => { throw new Error('removed') }
+    agent.session.readEvents = async () => events
+    expect((await start().run('', agent)).text).toMatch(/Session eee55555/)
+  })
   it('works on dsh 0.1, with its own advice', async () => {
     const { text } = await start().run('', agentOf(looping('session-ddd44444-x', 0, false), true))
     expect(text).toMatch(/dsh 0\.1/)

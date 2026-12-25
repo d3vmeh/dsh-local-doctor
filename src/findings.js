@@ -6,7 +6,14 @@ const DEFAULTS_01 = { ratio: 0.8 }
 const LONG_SUMMARY = 32768
 const IDLE_SUGGESTION = 1800000
 const NODE_LIMIT_MS = 295000   // Node ends a request after 300 s without data
-const routeRow = (today) => (today.inSettingsYaml ? 'the "llm-pi-ai" part of ~/.dsh/settings.yaml' : 'the "llm-pi-ai" row of ~/.dsh/profiles/<profile>/cordis.patch.yml')
+const routeRow = (today) => {
+  if (today.inSettingsYaml) return 'the "llm-pi-ai" part of ~/.dsh/settings.yaml'
+  if (today.inHomePatch) return '~/.dsh/cordis.patch.yml, the patch file for all profiles'
+  // Another plugin serves the route, it was deleted since, or whatever starts dsh keeps it in a file of its own.
+  if (today.missing) return 'its settings, for which this tool found no "llm-pi-ai" row under ~/.dsh'
+  if (today.inProviderRow) return 'the provider row of this route in ~/.dsh/profiles/<profile>/cordis.patch.yml'
+  return 'the "llm-pi-ai" row of ~/.dsh/profiles/<profile>/cordis.patch.yml'
+}
 const COMPACTION_ROW = "dsh's compaction settings"
 // Where they are depends on the dsh version, and a wrong patch can empty a preset.
 const HOW_TO = 'How to change compaction settings: https://github.com/d3vmeh/dsh-context-budget#changing-dshs-compaction-settings'
@@ -110,7 +117,11 @@ function timeoutAdvice(items, today) {
     lines.push('The server did not start to answer in time. Node ends such a request after 5 minutes, and dsh has no setting for that.')
     node = true
   }
-  if (raised.length > 0) lines.push(`The server did not start to answer in time. Node's limit is normally 5 minutes and was already raised to about ${seconds(Math.max(...raised.map((t) => t.ms)))} here. Raise it further where you set it.`)
+  if (raised.length > 0) {
+    // The log has no time for when a request left dsh, so a raised limit and a wait in a queue look the same.
+    lines.push(`The server did not start to answer in time: dsh waited about ${seconds(Math.max(...raised.map((t) => t.ms)))}, longer than Node's usual 5 minutes. Either that limit was already raised (then raise it further where you set it), or the request first waited in a queue such as dsh-llm-gate and Node's 5 minutes ended it after that.`)
+    node = true
+  }
   const cut = of('cut')
   if (cut.some((t) => t.ms >= NODE_LIMIT_MS)) {
     lines.push('The connection ended in the middle of a reply. Check the log of your model server first. If the server was still working, Node ended the request after 5 minutes without data.')
@@ -135,8 +146,9 @@ function cutAdvice(items, today) {
   const kinds = new Map()   // cause -> the first reply it applies to
   for (const c of items) {
     let kind
-    if (![c.output, c.maxTokens, c.prompt, c.window].every(Number.isFinite)) kind = 'unknown'
-    else if (c.output >= c.maxTokens * 0.9) kind = 'reached'
+    // That the model used all of maxTokens shows without the prompt size. dsh logs zeros when the server reports no usage.
+    if (Number.isFinite(c.output) && c.output >= c.maxTokens * 0.9) kind = 'reached'
+    else if (![c.output, c.maxTokens, c.prompt, c.window].every(Number.isFinite) || c.prompt === 0) kind = 'unknown'
     else kind = c.output < fairLimit(c) * 0.9 ? 'shrunk' : 'full'
     if (!kinds.has(kind)) kinds.set(kind, c)
   }

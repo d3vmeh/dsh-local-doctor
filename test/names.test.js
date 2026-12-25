@@ -12,3 +12,10 @@ describe('routeName', () => {
     [undefined, 'p/unknown'],
   ])('%s', (model, name) => expect(routeName('p', model)).toBe(name))
 })
+
+describe('errorCode', () => {
+  it('keeps HTTP status codes, and nothing else with digits or free text', async () => {
+    const { errorCode } = await import('../src/names.js')
+    expect(['HTTP_500', 'TIMEOUT', 'HTTP_5000', 'AKIAIOSFODNN7EXAMPLE', 'a b', undefined].map(errorCode)).toEqual(['HTTP_500', 'TIMEOUT', 'UNKNOWN', 'UNKNOWN', 'UNKNOWN', 'UNKNOWN'])
+  })
+})

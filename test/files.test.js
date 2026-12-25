@@ -90,7 +90,7 @@ describe('readSettings', () => {
     put(h, 'settings.yaml', 'llm-pi-ai: { providers: { old: { streamIdleTimeoutMs: 5 } } }')
     put(h, 'profiles/web/cordis.patch.yml', '- a: [')
     expect(readSettings(h).route('old/x')).toEqual({ inSettingsYaml: true, idleMs: 5, timeoutMs: undefined, headroom: undefined, summaryMax: undefined, ratio: undefined, window: undefined, maxTokens: undefined })
-    expect(readSettings(home()).route('old/x')).toEqual({ idleMs: undefined, timeoutMs: undefined, headroom: undefined, summaryMax: undefined, ratio: undefined, window: undefined, maxTokens: undefined })
+    expect(readSettings(home()).route('old/x')).toEqual({ missing: true, idleMs: undefined, timeoutMs: undefined, headroom: undefined, summaryMax: undefined, ratio: undefined, window: undefined, maxTokens: undefined })
   })
   it('reads old preset files only where dsh 0.1 is in use', () => {
     const h = home(); put(h, '.agent-presets/local/agent.cordis.yml', "- name: '@deepseek-ai/dsh-compaction-basic'\n  config: { thresholdRatio: 0.3 }")
@@ -119,6 +119,58 @@ describe('readSettings', () => {
   it('ignores a file that does not set a value', () => {
     const h = home(); put(h, 'profiles/a/cordis.patch.yml', patch); put(h, 'profiles/b/cordis.patch.yml', "- name: '@deepseek-ai/dsh-compaction-basic'\n  config: { auto: true }")
     expect(readSettings(h).route('gpu/m').headroom).toBe(8192)
+  })
+  it('lets the home patch win over a profile for the same route', () => {
+    const h = home(); put(h, 'profiles/web/cordis.patch.yml', patch)
+    put(h, 'cordis.patch.yml', '- id: llm-pi-ai\n  config: { providers: { gpu: { streamIdleTimeoutMs: 1800000, models: [ { id: m, contextWindow: 131072 } ] } } }')
+    const s = readSettings(h)
+    expect(s.route('gpu/m')).toMatchObject({ inHomePatch: true, idleMs: 1800000, window: 131072, maxTokens: undefined })
+    expect(s.route('plain/m').inHomePatch).toBeUndefined()
+  })
+  it('knows that an llm-pi-ai row in the home patch replaces the one of a profile as a whole', () => {
+    const h = home(); put(h, 'profiles/web/cordis.patch.yml', patch)
+    put(h, 'cordis.patch.yml', '- id: llm-pi-ai\n  config: { providers: { other: { timeoutMs: 5 } } }')
+    expect(readSettings(h).route('gpu/m')).toMatchObject({ missing: true, idleMs: undefined, window: undefined })
+    expect(readSettings(h).route('other/x')).toMatchObject({ inHomePatch: true, timeoutMs: 5 })
+  })
+  it('keeps compaction settings from every file, because a short row in the home patch does nothing in web and desktop', () => {
+    const h = home(); put(h, 'profiles/web/cordis.patch.yml', patch)
+    put(h, 'cordis.patch.yml', "- id: compaction-basic\n  config: { headroomTokens: 4096 }")
+    expect(readSettings(h).route('gpu/m').headroom).toBeNull()   // two places disagree: no number is better than a wrong one
+  })
+  it('knows that a provider row wins over the llm-pi-ai row, whichever file each is in', () => {
+    const h = home()
+    const row = (ms) => `- insert:\n    - id: llm-pi-ai-gpu\n      name: '@deepseek-ai/dsh-llm-pi-ai/provider'\n      config: { provider: gpu, timeoutMs: ${ms} }\n`
+    put(h, 'cordis.patch.yml', '- id: llm-pi-ai\n  config: { providers: { gpu: { timeoutMs: 900000 }, plain: { timeoutMs: 5 } } }')
+    put(h, 'profiles/web/cordis.patch.yml', row(777000))
+    expect(readSettings(h).route('gpu/m')).toMatchObject({ timeoutMs: 777000, inProviderRow: true })
+    expect(readSettings(h).route('gpu/m').inHomePatch).toBeUndefined()
+    expect(readSettings(h).route('plain/m')).toMatchObject({ timeoutMs: 5, inHomePatch: true })
+    // and of two provider rows the one in the home patch
+    const both = home(); put(both, 'cordis.patch.yml', row(1)); put(both, 'profiles/web/cordis.patch.yml', row(2) + '- id: llm-pi-ai\n  config: { providers: { other: { timeoutMs: 3 } } }')
+    expect(readSettings(both).route('gpu/m')).toMatchObject({ timeoutMs: 1, inHomePatch: true })
+    expect(readSettings(both).route('other/m')).toMatchObject({ timeoutMs: 3 })   // a home provider row hides no profile route
+  })
+  it('knows that an llm-pi-ai row in the home patch with an empty config also replaces the one of a profile', () => {
+    for (const row of ['- id: llm-pi-ai\n  config: {}', '- id: llm-pi-ai\n  config: { providers: }']) {
+      const h = home(); put(h, 'profiles/web/cordis.patch.yml', patch); put(h, 'cordis.patch.yml', row)
+      expect(readSettings(h).route('gpu/m')).toMatchObject({ missing: true })
+    }
+  })
+  it('still reads the settings.yaml of dsh 0.1 next to a home patch', () => {
+    const h = home()
+    put(h, 'settings.yaml', 'llm-pi-ai: { providers: { old: { streamIdleTimeoutMs: 5 } } }')
+    put(h, 'cordis.patch.yml', '- id: llm-pi-ai\n  config: { providers: { other: { timeoutMs: 5 } } }')
+    expect(readSettings(h).route('old/x')).toMatchObject({ idleMs: 5 })
+  })
+  it('reads a provider row, which dsh 0.3 allows in the home patch', () => {
+    const h = home(); put(h, 'cordis.patch.yml', "- insert:\n    - id: llm-pi-ai-team\n      name: '@deepseek-ai/dsh-llm-pi-ai/provider'\n      config: { provider: team, timeoutMs: 7, models: [ { id: m, contextWindow: 9 } ] }")
+    expect(readSettings(h).route('team/m')).toMatchObject({ inHomePatch: true, timeoutMs: 7, window: 9 })
+  })
+  it('says when no file under the home sets up a route', () => {
+    const h = home(); put(h, 'profiles/web/cordis.patch.yml', patch)
+    expect(readSettings(h).route('gone/m').missing).toBe(true)
+    expect(readSettings(h).route('gpu/m').missing).toBeUndefined()
   })
   it('gives no value when two profiles disagree', () => {
     const h = home(); put(h, 'profiles/a/cordis.patch.yml', patch); put(h, 'profiles/b/cordis.patch.yml', patch.replace('8192', '4096'))

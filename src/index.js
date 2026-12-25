@@ -13,16 +13,18 @@ const USAGE = 'Usage: /local-doctor for this session, /local-doctor all for the 
 const ok = (text) => ({ kind: 'success', text: text.trimEnd() })
 const failed = (text) => ({ kind: 'error', text })
 
-function thisSession(agent) {
-  const events = agent.session.snapshotEvents?.() ?? agent.session.events   // dsh 0.1 has only events
-  const summary = analyze([{ type: 'session', ...agent.session.header }, ...events], { now: Date.now() })
+async function thisSession(agent) {
+  const { session } = agent
+  // readEvents on dsh 0.3 and later, snapshotEvents on 0.2, plain events on 0.1.
+  const events = typeof session.readEvents === 'function' ? await session.readEvents() : session.snapshotEvents?.() ?? session.events
+  const summary = analyze([{ type: 'session', ...session.header }, ...events], { now: Date.now() })
   if (summary.steps === 0 && summary.running === undefined) return ok(`Nothing to report yet: this session has no steps${summary.forked ? ' since it was forked' : ''}.`)
   return ok(printSession(summary, findProblems([summary], readSettings(dshHome())), { chat: true }))
 }
 
 const oldNode = () => {
   const [major, minor] = process.versions.node.split('.').map(Number)
-  return major < 22 || (major === 22 && minor < 15)
+  return major < 22 || (major === 22 && minor < 15) || (major === 23 && minor < 8)   // no zstd in node:zlib
 }
 
 /** Runs the overview in a worker. Requests for the same period share one scan, which stops when nobody waits for it. */
@@ -70,13 +72,13 @@ export function apply(ctx) {
     const days = Number(input?.[2] ?? 30)
     if (input === null || days === 0) return failed(USAGE)
     try {
-      if (input[1] === undefined) return thisSession(agent)
+      if (input[1] === undefined) return await thisSession(agent)
       const text = await scans.read(dshHome(), days, signal)
       return text === undefined ? failed('No dsh session logs found. Sessions stored in SQLite can only be checked one at a time, with /local-doctor.') : ok(text)
     } catch {
       if (signal?.aborted) return failed('Cancelled.')
       if (input[1] === undefined) return failed('This session could not be read.')
-      return failed(oldNode() ? 'Reading the session logs needs Node 22.15 or newer. /local-doctor without "all" still works.' : 'The session logs could not be read.')
+      return failed(oldNode() ? 'Reading the session logs needs Node 22.15 or newer (in the 23 line, 23.8 or newer). /local-doctor without "all" still works.' : 'The session logs could not be read.')
     }
   }
 

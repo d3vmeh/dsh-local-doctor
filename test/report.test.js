@@ -125,8 +125,30 @@ describe('findProblems', () => {
     expect(at(300, 'Request timed out.', 300000)).not.toMatch(/Node/)
     expect(at(10, 'Request timed out.', 10000)).toMatch(/higher timeoutMs/)
     const raised = at(700, 'Request timed out. Node.js fetch timed out waiting for response headers; configure', undefined)
-    expect(raised).toMatch(/already raised to about 700 s/)
-    expect(raised).not.toMatch(/Plugin/)
+    // The log does not say when the request left dsh: a raised limit and a wait in a queue look the same.
+    expect(raised).toMatch(/about 700 s.*already raised.*or the request first waited in a queue/)
+    expect(raised).toMatch(/Plugin: dsh-fetch-timeouts/)
+  })
+  it('names the file that holds the route', () => {
+    const s = analyze(log().route('gpu', 'm').turn().step().wait(300).end({ kind: 'error', error: IDLE }).events)
+    const at = (values) => advice(findProblems([s], settings(values))[0])
+    expect(at({})).toMatch(/profiles\/<profile>\/cordis\.patch\.yml/)
+    expect(at({ inHomePatch: true })).toMatch(/on this route in ~\/\.dsh\/cordis\.patch\.yml, the patch file for all profiles\./)
+    expect(at({ inHomePatch: true })).not.toMatch(/profiles\//)
+    // A route of another plugin, such as dsh's own DeepSeek route, never had an llm-pi-ai row: claim nothing about the files.
+    expect(at({ missing: true })).toMatch(/on this route in its settings, for which this tool found no "llm-pi-ai" row under ~\/\.dsh\./)
+    expect(at({ missing: true })).not.toMatch(/profiles|removed/)
+    // a provider row wins over the llm-pi-ai row, so the value has to go there
+    expect(at({ inProviderRow: true })).toMatch(/on this route in the provider row of this route in ~\/\.dsh\/profiles\/<profile>\/cordis\.patch\.yml\./)
+  })
+  it('still says that the model used all of maxTokens when the server reports no prompt size', () => {
+    const f = advice(findProblems([cut(32768, { inputTokens: 0 })], settings())[0])
+    expect(f).toMatch(/used all of maxTokens/)
+  })
+  it('does not blame dsh for a reply whose token counts the server never reported', () => {
+    const f = advice(findProblems([cut(0, { inputTokens: 0 })], settings())[0])
+    expect(f).toMatch(/does not say enough/)
+    expect(f).not.toMatch(/dsh lowers|dsh-output-room/)
   })
   it('knows that dsh 0.1 keeps a smaller margin', () => {
     const at = (v4) => advice(findProblems([analyze(log({ v4 }).route('gpu', 'm', 131072, 262144).turn().step().reply(5, { inputTokens: 150000, outputTokens: 89644 }).end({ kind: 'max-tokens' }).events)], settings())[0])

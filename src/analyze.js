@@ -58,6 +58,7 @@ export function analyze(events, { now } = {}) {
   let attemptTimedOut = false // the step already logged its timeout as a failed attempt
   let attemptLogged = false   // dsh 0.2+ logs a failed attempt and then its retry
   let lastReply
+  let cutReply                // the reply of this turn that the output limit ended
 
   /** Start counting. Again after the events a fork copied from its parent: those belong to the parent. */
   const reset = () => {
@@ -67,7 +68,7 @@ export function analyze(events, { now } = {}) {
     toolSpans = []
     openApprovals = new Map()
     approvalSpans = []
-    requestFrom = compactFrom = lastReply = undefined
+    requestFrom = compactFrom = manualFrom = lastReply = cutReply = undefined
     compacted = requested = attemptTimedOut = attemptLogged = false
     run = 0
   }
@@ -128,8 +129,11 @@ export function analyze(events, { now } = {}) {
         break
       case 'session/end-seed':
         if (data.inherited === true) { reset(); s.forked = true }
+        // dsh also writes this when it opens a session again: nothing that was open then is still running.
+        else { requestFrom = compactFrom = manualFrom = undefined; openTools.clear(); openApprovals.clear() }
         break
       case 'turn/start':
+        cutReply = undefined
         s.turns += 1
         s.start ??= time
         s.end = time
@@ -153,6 +157,8 @@ export function analyze(events, { now } = {}) {
         const key = route ?? 'unknown'
         s.routes[key] = (s.routes[key] ?? 0) + 1
         lastReply = { output: number(u.outputTokens), prompt: (number(u.inputTokens) ?? 0) + (number(u.cacheReadTokens) ?? 0), ms }
+        // dsh 0.2 and later: a turn can go on after a cut-off reply and still ends as cut off.
+        if (Array.isArray(data.stream) && data.stream.findLast((x) => x?.chunk?.type === 'finish')?.chunk.reason?.kind === 'max-tokens') cutReply = lastReply
         requestFrom = undefined
         break
       }
@@ -217,7 +223,8 @@ export function analyze(events, { now } = {}) {
         requested = false
         const reason = data.reason ?? {}
         if (reason.kind === 'max-tokens') {
-          s.cuts.push({ route: route ?? 'unknown', legacy, output: lastReply?.output, maxTokens, prompt: lastReply?.prompt, window: windows[route], ms: lastReply?.ms ?? 0 })
+          const reply = cutReply ?? lastReply
+          s.cuts.push({ route: route ?? 'unknown', legacy, output: reply?.output, maxTokens, prompt: reply?.prompt, window: windows[route], ms: reply?.ms ?? 0 })
         } else if (reason.kind === 'error') {
           const ms = waited(time)
           s.modelMs += ms

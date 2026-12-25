@@ -36,7 +36,7 @@ describe('command', () => {
     expect(out).not.toContain(SECRET)
   })
   it('explains wrong input and a missing dsh folder', () => {
-    for (const a of [['--days', 'x'], ['--nope'], ['a', 'b']]) expect(run(a).status).toBe(1)
+    for (const a of [['--days', 'x'], ['--days', '1e999'], ['--nope'], ['a', 'b']]) expect(run(a).status).toBe(1)
     expect(run([], { DSH_HOME: join(home, 'none') }).stderr).toMatch(/DSH_HOME/)
     expect(run(['--help']).stdout).toMatch(/npx dsh-local-doctor/)
   })

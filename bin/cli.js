@@ -15,7 +15,8 @@ It only reads files in ~/.dsh (or $DSH_HOME). It changes nothing and sends nothi
 const fail = (text) => { console.error(text); process.exit(1) }
 
 const [major, minor] = process.versions.node.split('.').map(Number)
-if (major < 22 || (major === 22 && minor < 15)) fail(`dsh-local-doctor needs Node 22.15 or newer. This is ${process.version}.`)
+// node:zlib reads zstd from 22.15 on, and in the 23 line from 23.8.
+if (major < 22 || (major === 22 && minor < 15) || (major === 23 && minor < 8)) fail(`dsh-local-doctor needs Node 22.15 or newer (24 is fine, 23 only from 23.8). This is ${process.version}.`)
 
 let args
 try {
@@ -24,7 +25,7 @@ try {
 const { values, positionals } = args
 if (values.help) { process.stdout.write(HELP); process.exit(0) }
 const days = values.days === undefined ? 30 : Number(values.days)
-if (!(days > 0) || positionals.length > 1) fail(HELP)
+if (!(days > 0) || !Number.isFinite(days) || positionals.length > 1) fail(HELP)
 
 const { dshHome, findProblems, overview, printOverview, printSession, readSessions, readSettings, shortId } = await import('../src/core.js')
 const home = dshHome()

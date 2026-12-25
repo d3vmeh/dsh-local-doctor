@@ -39,6 +39,24 @@ describe('analyze', () => {
     l.compact(9, undefined, null)
     expect(analyze(l.events).compaction[0]).toMatchObject({ longestRun: 4, attempts: 4 })
   })
+  it('forgets what a restart interrupted', () => {
+    const l = log().route('p', 'm').turn().step().reply(1).endStep().end()
+    const t = l.events.at(-1).time
+    l.events.push({ type: 'compaction/start', seq: 900, time: t + 1000, data: { compactionId: 'x', turn: null } })
+    expect(analyze(l.events, { now: t + 7300000 }).running).toMatchObject({ kind: 'compaction' })
+    // dsh writes this marker when it opens the session again; whatever was open then never finished.
+    l.events.push({ type: 'session/end-seed', seq: 901, time: t + 7200000, data: {} })
+    expect(analyze(l.events, { now: t + 7300000 }).running).toBeUndefined()
+  })
+  it('judges a cut-off turn by the reply that was cut, also when the turn went on after it', () => {
+    const l = log().route('p', 'm', 16384, 100000).turn().step().reply(60, { inputTokens: 1000, outputTokens: 16384 })
+    l.events.at(-1).data.stream = [{ type: 'chunk', chunk: { type: 'finish', reason: { kind: 'max-tokens' } } }]
+    l.endStep().step().reply(2, { inputTokens: 18000, outputTokens: 120 }).endStep().end({ kind: 'max-tokens' })
+    expect(analyze(l.events).cuts).toMatchObject([{ output: 16384, prompt: 1000, ms: 60000 }])
+    // The next turn starts fresh: without a marked reply, the last one counts.
+    l.turn().step().reply(3, { inputTokens: 500, outputTokens: 77 }).endStep().end({ kind: 'max-tokens' })
+    expect(analyze(l.events).cuts[1]).toMatchObject({ output: 77, prompt: 500 })
+  })
   it('counts a failed switch on dsh 0.2.2, which opens the step before it compacts', () => {
     const l = log().route('p', 'm').turn().step().reply(1).endStep().end()
     for (let i = 0; i < 4; i += 1) l.turn().step().compact(5, NOT_SMALLER).endStep().end({ kind: 'error', error: { code: 'MODEL_SWITCH_COMPACTION_FAILED' } })
