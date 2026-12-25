@@ -30,7 +30,7 @@ To see one session, add the start of its id:
 npx dsh-local-doctor 9ea697de
 ```
 
-You can also use `--days 90` to look further back, or `--json` if you want to use the result in a script. It needs Node 22.15 or newer. dsh doesn't need to be running, and you don't have to install anything into it. If your dsh files are not in `~/.dsh`, set `DSH_HOME`.
+You can also use `--days 90` to look further back, or `--json` if you want to use the result in a script. It needs Node 22.15 or newer (Node 23 only from 23.8). dsh doesn't need to be running, and you don't have to install anything into it. If your dsh files are not in `~/.dsh`, set `DSH_HOME`.
 
 ## In dsh
 
