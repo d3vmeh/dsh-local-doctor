@@ -41,6 +41,24 @@ describe('findProblems', () => {
     expect(advice(f)).toMatch(/maxTokens.*32768/)
     expect(advice(f)).toMatch(/dsh-context-budget/)
   })
+  // dsh 0.2 to 0.4 write the same log format, and dsh 0.4 (from 0.4.0-alpha.2) decides differently when to compact.
+  const ON_04 = /The log does not say which dsh wrote these sessions, and the numbers and settings above follow dsh 0\.2 and 0\.3\. dsh 0\.4 does not count maxTokens, keeps 32768 tokens free by default, and turns compaction off when a summary does not fit in the headroom\. On dsh 0\.4, type \/context-budget in a session \(plugin dsh-context-budget\) for the lines to change\./
+  it('says that its compaction numbers are those of dsh 0.2 and 0.3, and where dsh 0.4 users get theirs', () => {
+    const loop = (values, route = ['gpu', 'm', 32768, 131072]) => advice(findProblems([looping('session-a', NOT_SMALLER, 4, 60, route)], settings(values))[0])
+    expect(loop()).toMatch(ON_04)
+    expect(loop({ headroom: 16384 }, ['gpu', 'm', 16384, 262144])).toMatch(ON_04)                 // the thresholdRatio advice
+    expect(loop({ headroom: 16384, window: 262144, maxTokens: 32768 })).toMatch(ON_04)           // "may already be solved"
+    expect(advice(findProblems([looping('session-a', 'summarization truncated at the token cap (incomplete checkpoint)')], settings({ headroom: 16384, summaryMax: 16384 }))[0])).toMatch(ON_04)
+    // once per finding, and after the settings it is about
+    expect(loop().match(/The log does not say/g)).toHaveLength(1)
+    expect(loop().indexOf('Try:')).toBeLessThan(loop().indexOf('The log does not say'))
+  })
+  it('leaves that out for dsh 0.1 sessions and for failures that are not about settings', () => {
+    const l = log({ id: 'session-o', v4: false }).route('gpu', 'm', 32768, 131072).turn().step().reply(1).endStep()
+    for (let i = 0; i < 4; i += 1) l.compact(60, NOT_SMALLER).step().reply(1).endStep()
+    expect(advice(findProblems([analyze(l.end().events)], settings())[0])).not.toMatch(/dsh 0\.4/)
+    expect(advice(findProblems([looping('session-a', 'fetch failed')], settings())[0])).not.toMatch(/dsh 0\.4/)
+  })
   it('says when the window or maxTokens has changed enough since', () => {
     const old = looping('session-a', NOT_SMALLER, 4, 60, ['gpu', 'm', 32768, 131072])
     const f = advice(findProblems([old], settings({ headroom: 16384, window: 262144, maxTokens: 32768 }))[0])
@@ -64,7 +82,7 @@ describe('findProblems', () => {
     const at = (values) => advice(findProblems([looping('session-a', CUT)], settings(values))[0])
     expect(at({ headroom: 16384, summaryMax: 16384 })).toMatch(/at most 16384 tokens.*maxTokens: 32768.*compaction settings.*https:\/\/github\.com\/d3vmeh\/dsh-context-budget#changing/)
     expect(at({})).toMatch(/at most 65536 tokens/)
-    expect(at({})).not.toMatch(/32768/)
+    expect(at({})).not.toMatch(/maxTokens: 32768/)
     expect(at({ summaryMax: null })).not.toMatch(/at most/)
   })
   it('does not let one cut-off summary decide the advice', () => {

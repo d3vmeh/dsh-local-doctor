@@ -17,6 +17,10 @@ const routeRow = (today) => {
 const COMPACTION_ROW = "dsh's compaction settings"
 // Where they are depends on the dsh version, and a wrong patch can empty a preset.
 const HOW_TO = 'How to change compaction settings: https://github.com/d3vmeh/dsh-context-budget#changing-dshs-compaction-settings'
+// dsh 0.2 to 0.4 write the same log format, but dsh 0.4 (from 0.4.0-alpha.2) compacts at min(window * ratio,
+// window - headroom) and refuses settings where a summary of minSummaryTokens does not fit above that. This tool
+// cannot tell which rules a session ran under, and dsh-context-budget asks the running dsh.
+const ON_04 = 'The log does not say which dsh wrote these sessions, and the numbers and settings above follow dsh 0.2 and 0.3. dsh 0.4 does not count maxTokens, keeps 32768 tokens free by default, and turns compaction off when a summary does not fit in the headroom. On dsh 0.4, type /context-budget in a session (plugin dsh-context-budget) for the lines to change.'
 const plugin = (name, does) => `Plugin: ${name} (by the same author as this tool) ${does}.`
 
 const sum = (items, value) => items.reduce((n, x) => n + value(x), 0)
@@ -59,7 +63,7 @@ function compactionAdvice(items, today) {
   const total = sum(Object.values(reasons), (n) => n)
   const legacy = most(items.map((c) => c.legacy)) === true
   const pause = items.some((c) => c.skipped > 0) ? undefined : plugin('dsh-context-budget', 'stops the repeats when compaction keeps not helping')
-  const old = legacy ? 'These sessions ran on dsh 0.1. Newer versions decide differently when to compact.' : undefined
+  const old = legacy ? 'These sessions ran on dsh 0.1. Newer versions decide differently when to compact.' : ON_04
   if ((reasons.other ?? 0) * 2 > total) return ['Most attempts failed for another reason, for example a server error. Check the timeouts and failed turns in this report and the log of your model server.']
   if (((reasons['cut off'] ?? 0) + (reasons.empty ?? 0)) * 2 >= total && total > 0) return [...summaryAdvice(today, legacy), old, pause]
 
